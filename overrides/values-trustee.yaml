@@ -18,16 +18,12 @@ kbs:
       key: "secret/data/hub/credential"
 
   # SPIRE Delegated Identity Plugin configuration
-  # KBS uses the admin socket to call SPIRE's Delegated Identity API on behalf of
-  # attested CoCo workloads. KBS itself must have a SPIRE workload entry and be
-  # listed as an authorized_delegate in the SpireAgent config.
+  # NOT for 1.14 GA: requires a KBS image built with the spire-plugin
+  # cargo feature (upstream v0.23.0+, not in any downstream release yet).
+  # Enable only when running a KBS image with the plugin compiled in.
+  # See branch: integration-spire-plugin
   spire:
-    enabled: true
-    # Path where the SPIRE agent admin socket is mounted inside the KBS pod.
-    # The actual host path (/run/spire/agent/sockets/csi.spiffe.io/admin) is
-    # mounted via extraVolumes below and symlinked by configure-spire-admin-socket.yaml.
-    adminSocketPath: "/run/spire/sockets/admin.sock"
-    attestedSelectorValue: "true"
+    enabled: false
 
   # Mount the SPIRE agent admin socket from the host into the KBS pod.
   # The SPIRE agent creates the socket at /run/spire/admin/admin.sock inside its container,
