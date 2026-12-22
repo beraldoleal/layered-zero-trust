@@ -107,22 +107,22 @@ clusterGroup:
         nodeSelector:
           node-role.kubernetes.io/worker: ""
     # CoCo subscriptions
+    # OSC 1.14.1 is GA in the official redhat-operators catalog on OCP 4.21
+    # (the brew-catalog test FBC for 1.14 candidates is no longer needed).
     sandboxed:
       name: sandboxed-containers-operator
       namespace: openshift-sandboxed-containers-operator
-      # brew-catalog: OSC test FBC (Konflux tenant) for 1.14 candidate testing.
-      # CatalogSource + ImageDigestMirrorSet created out-of-band; see UPGRADE-114-NOTES.md
-      source: brew-catalog
+      source: redhat-operators
       channel: stable
       installPlanApproval: Manual
-      csv: sandboxed-containers-operator.v1.14.0
+      csv: sandboxed-containers-operator.v1.14.1
     trustee:
       name: trustee-operator
       namespace: trustee-operator-system
       source: redhat-operators
       channel: stable
       installPlanApproval: Manual
-      csv: trustee-operator.v1.2.1
+      csv: trustee-operator.v1.3.0
       config:
         resources:
           limits:
@@ -132,8 +132,6 @@ clusterGroup:
             cpu: 10m
             memory: 256Mi
         env:
-          - name: KBS_IMAGE_NAME
-            value: "ghcr.io/beraldoleal/trustee/kbs:spire-plugin"
           - name: CREATE_ONLY_MODE
             value: "true"
     # Storage and Registry operator subscriptions

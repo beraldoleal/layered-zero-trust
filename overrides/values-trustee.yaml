@@ -17,26 +17,10 @@ kbs:
     - name: "credential"
       key: "secret/data/hub/credential"
 
-  # SPIRE Delegated Identity Plugin configuration
-  # NOT for 1.14 GA: requires a KBS image built with the spire-plugin
-  # cargo feature (upstream v0.23.0+, not in any downstream release yet).
-  # Enable only when running a KBS image with the plugin compiled in.
-  # See branch: integration-spire-plugin
+  # SPIRE Delegated Identity Plugin: disabled for the 1.14.1 GA integration.
+  # The kbs image shipped by trustee-operator v1.3.0 does not include the
+  # spire-plugin cargo feature. Re-enable together with the SPIRE admin
+  # socket mounts (hostPath /run/spire/admin-socket) and a KBS image built
+  # with the plugin; see branch: integration-spire-plugin
   spire:
     enabled: false
-
-  # Mount the SPIRE agent admin socket from the host into the KBS pod.
-  # The SPIRE agent creates the socket at /run/spire/admin/admin.sock inside its container,
-  # which maps to host path /run/spire/admin-socket/admin.sock.
-  # The spire-agent DaemonSet has a hostPath volume:
-  #   hostPath: /run/spire/admin-socket -> mountPath: /run/spire/admin (in spire-agent pod)
-  # KBS mounts the same host directory to access the socket.
-  extraVolumes:
-    - name: spire-agent-admin-socket
-      hostPath:
-        path: "/run/spire/admin-socket"
-        type: "Directory"
-  extraVolumeMounts:
-    - name: spire-agent-admin-socket
-      mountPath: "/run/spire/sockets"
-      readOnly: false
