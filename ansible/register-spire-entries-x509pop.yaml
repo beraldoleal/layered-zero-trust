@@ -23,9 +23,11 @@
     spire_namespace: "zero-trust-workload-identity-manager"
     workload_namespace: "zero-trust-workload-identity-manager"
     workload_service_account: "spire-agent"
+    hello_coco_pod: "spire-agent-cc"
     spire_server_pod: "spire-server-0"
     spire_server_container: "spire-server"
-    spire_cli: "/opt/spire/bin/spire-server"
+    # The spire-server binary lives at the image root in the ZTWIM images.
+    spire_cli: "/spire-server"
 
   tasks:
     - name: Get ZeroTrustWorkloadIdentityManager CR for trust domain
@@ -46,6 +48,21 @@
     - name: Set workload SPIFFE ID
       ansible.builtin.set_fact:
         workload_spiffe_id: "spiffe://{{ trust_domain }}/ns/{{ workload_namespace }}/sa/{{ workload_service_account }}"
+
+    - name: Read the runtime uid of the spiffe-helper container (SCC-assigned)
+      kubernetes.core.k8s_info:
+        kind: Pod
+        namespace: "{{ workload_namespace }}"
+        name: "{{ hello_coco_pod }}"
+      register: hello_pod
+      failed_when: false
+
+    - name: Compute the workload selector uid
+      ansible.builtin.set_fact:
+        workload_uid: "{{ (hello_pod.resources | default([]) | first | default({})).spec.containers
+          | selectattr('name', 'equalto', 'spiffe-helper') | map(attribute='securityContext.runAsUser')
+          | list | first | default(omit) }}"
+      when: (hello_pod.resources | default([])) | length > 0
 
     - name: List attested agents
       kubernetes.core.k8s_exec:
@@ -95,7 +112,7 @@
               {{ spire_cli }} entry create
               -parentID {{ x509pop_agent_id }}
               -spiffeID {{ workload_spiffe_id }}
-              -selector unix:uid:0
+              -selector unix:uid:{{ workload_uid | default('0') }}
               -x509SVIDTTL 3600
           register: create_out
           when: workload_spiffe_id not in (entries_out.stdout | default(''))

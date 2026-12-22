@@ -135,8 +135,8 @@ spec:
         done
         echo "SPIFFE certificates found!"
         ls -la /svids/
-        echo "=== SPIFFE X.509 SVID details ==="
-        openssl x509 -in /svids/svid.pem -text -noout | head -20
+        echo "=== SPIFFE X.509 SVID (first lines) ==="
+        head -3 /svids/svid.pem
         echo "=== E2E VALIDATION PASSED: SVID delivered to workload ==="
         sleep 3600
     volumeMounts:
