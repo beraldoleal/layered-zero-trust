@@ -80,13 +80,13 @@ clusterGroup:
     acm:
       name: advanced-cluster-management
       namespace: open-cluster-management
-      channel: release-2.14
+      channel: release-2.17
       catalogSource: redhat-operators
     cert-manager:
       name: openshift-cert-manager-operator
       namespace: cert-manager-operator
       channel: stable-v1
-      catalogSource: redhat-marketplace
+      catalogSource: redhat-operators
     # COMMENTED OUT for coco-dev: Keycloak operator not needed
     # rhbk:
     #   name: rhbk-operator
@@ -97,12 +97,12 @@ clusterGroup:
       name: openshift-zero-trust-workload-identity-manager
       namespace: zero-trust-workload-identity-manager
       channel: stable-v1
-      catalogSource: redhat-marketplace
+      catalogSource: redhat-operators
     compliance-operator:
       name: compliance-operator
       namespace: openshift-compliance
       channel: stable
-      catalogSource: redhat-marketplace
+      catalogSource: redhat-operators
       config:
         nodeSelector:
           node-role.kubernetes.io/worker: ""
