@@ -370,7 +370,8 @@ clusterGroup:
           value: "Standard_DC2as_v6,Standard_DC4as_v6,Standard_DC8as_v6,Standard_DC16as_v6"
         # hello-coco runs in the ZTWIM namespace; peer-pod CVMs pull images
         # with the namespace pull secret (not KBS credential URIs).
-        - name: global.coco.azure.pullSecretNamespaces
+        # NOTE: the chart reads global.coco.pullSecretNamespaces (no .azure).
+        - name: global.coco.pullSecretNamespaces
           value: "{hello-openshift,kbs-access,zero-trust-workload-identity-manager}"
     hello-coco:
       name: hello-coco
