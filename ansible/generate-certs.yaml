@@ -119,10 +119,12 @@
         state: patched
         api_version: apps/v1
         kind: Deployment
-        namespace: "{{ trustee_namespace }}"
         name: trustee-deployment
+        namespace: "{{ trustee_namespace }}"
         definition:
-          metadata:
-            annotations:
-              spire-credentials-hash: "{{ cert_secrets.results | map(attribute='resources.0.data') | list | to_json | hash('sha256') }}"
+          spec:
+            template:
+              metadata:
+                annotations:
+                  spire-credentials-hash: "{{ cert_secrets.results | map(attribute='resources.0.data') | list | to_json | hash('sha256') }}"
       when: cert_secrets.results | selectattr('resources', 'eq', []) | list | length == 0
