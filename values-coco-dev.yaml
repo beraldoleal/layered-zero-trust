@@ -76,6 +76,11 @@ clusterGroup:
     # CoCo namespaces
     - openshift-sandboxed-containers-operator
     - trustee-operator-system
+    # Namespaces expected by sandbox-policies ps-dist (pull-secret/SA
+    # distribution targets). hello-openshift is not created by default on
+    # OCP 4.21; kbs-access is consumed by CoCo workloads reaching the KBS.
+    - hello-openshift
+    - kbs-access
   subscriptions:
     acm:
       name: advanced-cluster-management
