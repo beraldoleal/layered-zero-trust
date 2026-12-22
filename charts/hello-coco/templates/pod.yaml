@@ -1,17 +1,23 @@
-# CoCo workload testing basic KBS attestation.
+# SPIRE Agent x509pop sidecar running in a CoCo peer pod.
 #
-# Flow:
-#   1. Pod starts inside a SEV-SNP TEE (kata-remote / peer-pod)
-#   2. CDH inside the TEE attests to KBS (TEE hardware attestation)
-#   3. CDH unseals the K8s secret: fetches kbs:///default/passphrase/passphrase from KBS
-#   4. CDH writes the resource value to the sealed secret mount
-#   5. test-workload verifies the value was retrieved
+# Flow (sidecar workaround, no trustee SPIRE plugin):
+#   1. Pod schedules with runtimeClassName kata-remote; the CAA provisions
+#      a confidential VM (podvm) in Azure.
+#   2. CDH in the guest performs TEE attestation against the KBS and
+#      unseals the /sealed mount: the x509pop cert/key placeholders are
+#      replaced with the real KBS resources.
+#   3. The spire-agent sidecar attests to the cluster SPIRE server with
+#      x509pop and exposes the Workload API on a shared socket.
+#   4. The spiffe-helper sidecar fetches the workload SVID (registered by
+#      the register-spire-entries-x509pop imperative job) and writes it to
+#      /svids.
+#   5. The test workload validates the SVID.
 #
-# Trust chain: Hardware TEE → CDH → KBS attestation → resource delivery
-#
-# NOTE: This tests basic attestation with standard kbs:/// URI.
-# Once confirmed, upgrade sealed secret to kbs+spire:///x509-svid (requires
-# guest-components with kbs+spire:// support, OSC 1.14+ or custom build).
+# shareProcessNamespace allows the spire-agent to inspect workload
+# processes for unix workload attestation. This is acceptable because the
+# real isolation boundary is the confidential VM (peer pod with TEE), not
+# individual containers: all containers in this pod are part of the same
+# trust boundary.
 apiVersion: v1
 kind: Pod
 metadata:
@@ -21,43 +27,117 @@ metadata:
     app: spire-agent-cc
 spec:
   runtimeClassName: kata-remote
+  shareProcessNamespace: true
   serviceAccountName: spire-agent
-
-  volumes:
-  - name: attestation-sealed
-    secret:
-      secretName: {{ .Values.sealedSecret.name }}
-  - name: result
-    emptyDir: {}
+  imagePullSecrets:
+  - name: pull-secret
 
   containers:
-  - name: test-workload
-    image: registry.access.redhat.com/ubi9/ubi-minimal:latest
+  # SPIRE Agent Sidecar
+  - name: spire-agent
+    image: {{ .Values.images.spireAgent }}
     command: ["/bin/sh", "-c"]
     args:
       - |
-        echo "=== CoCo Attestation Test ==="
-        echo "Trust chain: Hardware TEE → CDH → KBS → Resource delivery"
-        echo ""
+        echo "Waiting for CDH to unseal the x509pop credentials..."
+        until grep -q -- "BEGIN CERTIFICATE" /sealed/cert.pem 2>/dev/null; do
+          sleep 2
+        done
+        echo "x509pop credentials unsealed, starting spire-agent"
+        exec /opt/spire/bin/spire-agent run -config /opt/spire/conf/agent/agent.conf
+    env:
+    - name: PATH
+      value: "/opt/spire/bin:/bin:/usr/bin"
+    - name: MY_NODE_NAME
+      value: "coco-vm-node"
+    ports:
+    - containerPort: 9982
+      name: healthz
+      protocol: TCP
+    livenessProbe:
+      httpGet:
+        path: /live
+        port: healthz
+        scheme: HTTP
+      initialDelaySeconds: 15
+      periodSeconds: 60
+    readinessProbe:
+      httpGet:
+        path: /ready
+        port: healthz
+        scheme: HTTP
+      initialDelaySeconds: 10
+      periodSeconds: 30
+    volumeMounts:
+    - name: spire-config
+      mountPath: /opt/spire/conf/agent
+      readOnly: true
+    - name: spire-bundle
+      mountPath: /run/spire/bundle
+      readOnly: true
+    - name: spire-socket
+      mountPath: /tmp/spire-agent/public
+    - name: spire-persistence
+      mountPath: /var/lib/spire
+    - name: sealed-creds
+      mountPath: /sealed
+      readOnly: true
+    securityContext:
+      readOnlyRootFilesystem: true
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop:
+        - ALL
+      seccompProfile:
+        type: RuntimeDefault
 
-        ls -la /attestation/ 2>/dev/null || echo "No attestation dir"
+  # SPIFFE Helper Sidecar
+  - name: spiffe-helper
+    image: {{ .Values.images.spiffeHelper }}
+    imagePullPolicy: IfNotPresent
+    args:
+      - "-config"
+      - "/etc/helper.conf"
+    volumeMounts:
+      - name: spiffe-helper-config
+        readOnly: true
+        mountPath: /etc/helper.conf
+        subPath: helper.conf
+      - name: spire-socket
+        readOnly: true
+        mountPath: /tmp/spire-agent/public
+      - name: svids
+        mountPath: /svids
+    securityContext:
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop:
+        - ALL
+      readOnlyRootFilesystem: false
+      seccompProfile:
+        type: RuntimeDefault
 
-        if [ -f /attestation/attestation-result ]; then
-          echo "SUCCESS: KBS attestation worked! Retrieved sealed resource:"
-          cat /attestation/attestation-result
-          echo ""
-          echo "Peer pod VM attestation to KBS confirmed."
-        else
-          echo "PENDING: Waiting for CDH to unseal attestation result..."
-          echo "Files in /attestation:"
-          ls -la /attestation/ 2>/dev/null
-        fi
-
-        echo "=== Sleeping for manual inspection ==="
+  # Test Workload Container
+  - name: test-workload
+    image: {{ .Values.images.workload }}
+    command: ["/bin/sh", "-c"]
+    args:
+      - |
+        echo "=== SPIRE Agent CoCo Test Started ==="
+        echo "Waiting for SPIFFE certificates..."
+        while [ ! -f /svids/svid.pem ]; do
+          echo "Waiting for SPIFFE certificates..."
+          sleep 5
+        done
+        echo "SPIFFE certificates found!"
+        ls -la /svids/
+        echo "=== SPIFFE X.509 SVID details ==="
+        openssl x509 -in /svids/svid.pem -text -noout | head -20
+        echo "=== E2E VALIDATION PASSED: SVID delivered to workload ==="
         sleep 3600
     volumeMounts:
-    - name: attestation-sealed
-      mountPath: /attestation
+    - name: svids
+      mountPath: /svids
       readOnly: true
     securityContext:
       allowPrivilegeEscalation: false
@@ -67,3 +147,23 @@ spec:
       readOnlyRootFilesystem: false
       seccompProfile:
         type: RuntimeDefault
+
+  volumes:
+  - name: spire-config
+    configMap:
+      name: spire-agent-coco
+  - name: spiffe-helper-config
+    configMap:
+      name: spiffe-helper-config
+  - name: spire-bundle
+    configMap:
+      name: spire-bundle
+  - name: spire-socket
+    emptyDir: {}
+  - name: spire-persistence
+    emptyDir: {}
+  - name: sealed-creds
+    secret:
+      secretName: {{ .Values.sealedSecret.name }}
+  - name: svids
+    emptyDir: {}

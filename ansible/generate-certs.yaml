@@ -100,3 +100,29 @@
       ansible.builtin.file:
         path: "{{ cert_dir }}"
         state: absent
+
+    # The KBS secret-converter is an initContainer: it only re-reads
+    # namespace Secrets when the KBS pod starts. Annotating the deployment
+    # with a fingerprint of the agent credentials makes it roll only when
+    # the credentials actually change, so the x509pop resources become
+    # servable at default/spire-cert-<workload>/cert.
+    - name: Read agent certificate secrets for change detection
+      kubernetes.core.k8s_info:
+        kind: Secret
+        namespace: "{{ trustee_namespace }}"
+        name: "spire-cert-{{ item.name }}"
+      loop: "{{ workloads }}"
+      register: cert_secrets
+
+    - name: Annotate KBS deployment with the credential fingerprint
+      kubernetes.core.k8s:
+        state: patched
+        api_version: apps/v1
+        kind: Deployment
+        namespace: "{{ trustee_namespace }}"
+        name: trustee-deployment
+        definition:
+          metadata:
+            annotations:
+              spire-credentials-hash: "{{ cert_secrets.results | map(attribute='resources.0.data') | list | to_json | hash('sha256') }}"
+      when: cert_secrets.results | selectattr('resources', 'eq', []) | list | length == 0

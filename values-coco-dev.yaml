@@ -362,6 +362,16 @@ clusterGroup:
       overrides:
         - name: global.coco.azure.peerPodsLimitPerNode
           value: "2"
+        # eastus2 offers DCASv6 SKUs only (no DCASv5 there) — the chart
+        # defaults to Standard_DC2as_v5, which fails provisioning here.
+        - name: global.coco.azure.defaultVMFlavour
+          value: "Standard_DC2as_v6"
+        - name: global.coco.azure.VMFlavours
+          value: "Standard_DC2as_v6,Standard_DC4as_v6,Standard_DC8as_v6,Standard_DC16as_v6"
+        # hello-coco runs in the ZTWIM namespace; peer-pod CVMs pull images
+        # with the namespace pull secret (not KBS credential URIs).
+        - name: global.coco.azure.pullSecretNamespaces
+          value: "{hello-openshift,kbs-access,zero-trust-workload-identity-manager}"
     hello-coco:
       name: hello-coco
       namespace: zero-trust-workload-identity-manager
@@ -397,12 +407,31 @@ clusterGroup:
       playbook: ansible/init-data-gzipper.yaml
       verbosity: -vvv
       timeout: 3600
-    - name: configure-spire-admin-socket
-      playbook: ansible/configure-spire-admin-socket.yaml
+    # SPIRE plugin-era jobs, disabled for the x509pop sidecar phase:
+    # configure-spire-admin-socket patches the host spire-agent DaemonSet
+    # to expose the admin socket for the trustee SPIRE Delegated Identity
+    # plugin (not used in the sidecar flow; also fails 422 against ZTWIM
+    # v1.2.0, blocking the rest of the job chain).
+    # register-spire-entries registers the plugin-era KBS delegated entries.
+    # - name: configure-spire-admin-socket
+    #   playbook: ansible/configure-spire-admin-socket.yaml
+    #   verbosity: -vvv
+    #   timeout: 3600
+    # - name: register-spire-entries
+    #   playbook: ansible/register-spire-entries.yaml
+    #   verbosity: -vvv
+    #   timeout: 3600
+    # x509pop sidecar-phase jobs (no trustee plugin involved):
+    - name: generate-certs
+      playbook: ansible/generate-certs.yaml
       verbosity: -vvv
       timeout: 3600
-    - name: register-spire-entries
-      playbook: ansible/register-spire-entries.yaml
+    - name: configure-spire-server-x509pop
+      playbook: ansible/configure-spire-server-x509pop.yaml
+      verbosity: -vvv
+      timeout: 3600
+    - name: register-spire-entries-x509pop
+      playbook: ansible/register-spire-entries-x509pop.yaml
       verbosity: -vvv
       timeout: 3600
   managedClusterGroups: {}

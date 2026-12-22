@@ -1,0 +1,106 @@
+---
+# Register SPIRE entries for the CoCo x509pop SIDECAR integration.
+#
+# The hello-coco peer pod runs a spire-agent sidecar that attests to the
+# cluster SPIRE server with x509pop (cert/key unsealed by CDH from the KBS
+# after TEE attestation). This playbook registers the workload entry
+# parented to the x509pop agent, so the spiffe-helper in the pod can
+# obtain an SVID for the test workload.
+#
+# No trustee SPIRE plugin involved: the KBS only serves the sealed agent
+# credentials; the SPIRE integration happens inside the peer pod.
+#
+# This playbook is idempotent and safe to run before the agent attests:
+# if no x509pop agent is listed by the server yet (hello-coco not
+# deployed, or credentials not unsealed yet), it exits with a message.
+
+- name: Register SPIRE entries for the CoCo x509pop sidecar integration
+  become: false
+  connection: local
+  hosts: localhost
+  gather_facts: false
+  vars:
+    spire_namespace: "zero-trust-workload-identity-manager"
+    workload_namespace: "zero-trust-workload-identity-manager"
+    workload_service_account: "spire-agent"
+    spire_server_pod: "spire-server-0"
+    spire_server_container: "spire-server"
+    spire_cli: "/opt/spire/bin/spire-server"
+
+  tasks:
+    - name: Get ZeroTrustWorkloadIdentityManager CR for trust domain
+      kubernetes.core.k8s_info:
+        api_version: operator.openshift.io/v1alpha1
+        kind: ZeroTrustWorkloadIdentityManager
+        name: cluster
+        namespace: "{{ spire_namespace }}"
+      register: ztwim_cr
+      retries: 10
+      delay: 5
+      until: ztwim_cr.resources | length > 0
+
+    - name: Extract trust domain
+      ansible.builtin.set_fact:
+        trust_domain: "{{ ztwim_cr.resources[0].spec.trustDomain }}"
+
+    - name: Set workload SPIFFE ID
+      ansible.builtin.set_fact:
+        workload_spiffe_id: "spiffe://{{ trust_domain }}/ns/{{ workload_namespace }}/sa/{{ workload_service_account }}"
+
+    - name: List attested agents
+      kubernetes.core.k8s_exec:
+        namespace: "{{ spire_namespace }}"
+        pod: "{{ spire_server_pod }}"
+        container: "{{ spire_server_container }}"
+        command: "{{ spire_cli }} agent list"
+      register: agents_out
+      failed_when: false
+      changed_when: false
+
+    - name: Extract the x509pop agent SPIFFE ID (if attested)
+      ansible.builtin.set_fact:
+        x509pop_agent_id: "{{ (agents_out.stdout | regex_findall('spiffe://[^\\s]*x509pop[^\\s]*') | list | first) | default('') }}"
+
+    - name: No x509pop agent attested yet
+      ansible.builtin.debug:
+        msg: >
+          No x509pop-attested agent found (hello-coco not deployed or
+          credentials not unsealed yet). Nothing to register; will retry
+          on the next imperative run.
+      when: x509pop_agent_id | length == 0
+
+    - name: Register workload entry
+      when: x509pop_agent_id | length > 0
+      block:
+        - name: List existing entries
+          kubernetes.core.k8s_exec:
+            namespace: "{{ spire_namespace }}"
+            pod: "{{ spire_server_pod }}"
+            container: "{{ spire_server_container }}"
+            command: "{{ spire_cli }} entry list"
+          register: entries_out
+          changed_when: false
+
+        - name: Entry already exists
+          ansible.builtin.debug:
+            msg: "Entry {{ workload_spiffe_id }} (parent {{ x509pop_agent_id }}) already exists"
+          when: workload_spiffe_id in (entries_out.stdout | default(''))
+
+        - name: Create entry parented to the x509pop agent
+          kubernetes.core.k8s_exec:
+            namespace: "{{ spire_namespace }}"
+            pod: "{{ spire_server_pod }}"
+            container: "{{ spire_server_container }}"
+            command: >-
+              {{ spire_cli }} entry create
+              -parentID {{ x509pop_agent_id }}
+              -spiffeID {{ workload_spiffe_id }}
+              -selector unix:uid:0
+              -x509SVIDTTL 3600
+          register: create_out
+          when: workload_spiffe_id not in (entries_out.stdout | default(''))
+
+        - name: Show created entry
+          ansible.builtin.debug:
+            msg: "{{ create_out.stdout_lines | default([]) }}"
+          when: create_out is changed

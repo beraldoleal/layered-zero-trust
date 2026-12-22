@@ -1,12 +1,35 @@
-# Default values for hello-coco (SPIRE Delegated Identity Plugin)
+# hello-coco — SPIRE x509pop sidecar variant
 #
-# This chart deploys a CoCo peer-pod that receives an X.509-SVID via the
-# Trustee SPIRE Delegated Identity Plugin (PR #1581).
-# No SPIRE agent sidecar or spiffe-helper required.
+# Deploys a CoCo peer-pod (kata-remote) that runs a SPIRE agent sidecar.
+# The agent attests to the cluster SPIRE server via x509pop; its certificate
+# and key are delivered to the guest as KBS sealed resources, unsealed by
+# CDH after TEE attestation. A spiffe-helper sidecar writes the workload
+# SVIDs to a shared volume for the test workload container.
+#
+# No trustee SPIRE plugin is involved in this flow: the KBS only serves the
+# sealed agent credentials. This is the sidecar workaround used until the
+# SPIRE Delegated Identity Plugin ships in a downstream trustee release.
+# (See branch integration-spire-plugin for the plugin-based variant.)
 
-# Sealed secret configuration for SPIRE SVID delivery via CDH
-# CDH unseals kbs+spire:///x509-svid after TEE attestation,
-# triggering the KBS SPIRE plugin to call the Delegated Identity API.
+# KBS URL used by CDH inside the peer pod to fetch sealed secrets.
+# Dev (single cluster): kbs-service in the trustee namespace.
+kbsUrl: "http://kbs-service.trustee-operator-system.svc.cluster.local:8080"
+
+# Sealed secret configuration for SPIRE agent x509pop attestation.
+# These are KBS resource paths where the agent cert/key are stored.
+# The secrets are created by the generate-certs imperative job as
+# spire-cert-<workload> / spire-key-<workload> in the trustee namespace
+# and served by the KBS at default/<secret-name>/<secret-key>.
 sealedSecret:
-  # Name of the K8s Secret to create with the sealed SVID reference
-  name: "spire-svid-sealed"
+  # Name of the K8s Secret holding the sealed references
+  name: "spire-agent-sealed-creds"
+  # KBS resource path for the certificate
+  certPath: "default/spire-cert-qtodo/cert"
+  # KBS resource path for the private key
+  keyPath: "default/spire-key-qtodo/key"
+
+images:
+  # SPIRE agent image shipped by ZTWIM (digest from the v1.2.0 CSV)
+  spireAgent: "registry.redhat.io/zero-trust-workload-identity-manager/spiffe-spire-agent-rhel9@sha256:3be3d54ea1536fbb9f7642e69585a2535e8b0d35b68a7e3ad898faefd51558d1"
+  spiffeHelper: "ghcr.io/spiffe/spiffe-helper:0.10.1"
+  workload: "registry.access.redhat.com/ubi9/ubi-minimal:latest"
