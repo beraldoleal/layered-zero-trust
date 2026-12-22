@@ -39,11 +39,15 @@ spec:
     command: ["/bin/sh", "-c"]
     args:
       - |
-        echo "Waiting for CDH to unseal the x509pop credentials..."
-        until grep -q -- "BEGIN CERTIFICATE" /sealed/cert.pem 2>/dev/null; do
-          sleep 2
+        echo "Fetching x509pop credentials from CDH (post-TEE-attestation)..."
+        until curl -sf --max-time 10 http://127.0.0.1:8006/cdh/resource/{{ .Values.sealedSecret.certPath }} -o /sealed/cert.pem; do
+          echo "cert not ready; retrying..."; sleep 3
         done
-        echo "x509pop credentials unsealed, starting spire-agent"
+        until curl -sf --max-time 10 http://127.0.0.1:8006/cdh/resource/{{ .Values.sealedSecret.keyPath }} -o /sealed/key.pem; do
+          echo "key not ready; retrying..."; sleep 3
+        done
+        echo "x509pop credentials fetched:"
+        head -1 /sealed/cert.pem
         exec /opt/spire/bin/spire-agent run -config /opt/spire/conf/agent/agent.conf
     env:
     - name: PATH
