@@ -48,7 +48,7 @@ spec:
         done
         echo "x509pop credentials fetched:"
         head -1 /sealed/cert.pem
-        exec /opt/spire/bin/spire-agent run -config /opt/spire/conf/agent/agent.conf
+        exec /spire-agent run -config /opt/spire/conf/agent/agent.conf
     env:
     - name: PATH
       value: "/opt/spire/bin:/bin:/usr/bin"
