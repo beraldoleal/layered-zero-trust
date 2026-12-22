@@ -81,7 +81,7 @@ spec:
       mountPath: /var/lib/spire
     - name: sealed-creds
       mountPath: /sealed
-      readOnly: true
+      readOnly: false
     securityContext:
       readOnlyRootFilesystem: true
       allowPrivilegeEscalation: false
@@ -163,7 +163,6 @@ spec:
   - name: spire-persistence
     emptyDir: {}
   - name: sealed-creds
-    secret:
-      secretName: {{ .Values.sealedSecret.name }}
+    emptyDir: {}
   - name: svids
     emptyDir: {}
