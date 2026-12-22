@@ -59,7 +59,7 @@
 
     - name: Extract the x509pop agent SPIFFE ID (if attested)
       ansible.builtin.set_fact:
-        x509pop_agent_id: "{{ (agents_out.stdout | regex_findall('spiffe://[^\\s]*x509pop[^\\s]*') | list | first) | default('') }}"
+        x509pop_agent_id: "{{ ((agents_out.stdout | default('')) | regex_findall('spiffe://[^\\s]*x509pop[^\\s]*') | list | first) | default('') }}"
 
     - name: No x509pop agent attested yet
       ansible.builtin.debug:
