@@ -103,6 +103,13 @@ clusterGroup:
       namespace: zero-trust-workload-identity-manager
       channel: stable-v1
       catalogSource: redhat-operators
+      config:
+        env:
+          # Prevents the operator from reverting the x509pop patch applied by
+          # the configure-spire-server-x509pop imperative job (operator-supported
+          # mode since https://github.com/openshift/zero-trust-workload-identity-manager/pull/79)
+          - name: CREATE_ONLY_MODE
+            value: "true"
     compliance-operator:
       name: compliance-operator
       namespace: openshift-compliance
